@@ -77,6 +77,9 @@ export async function connectSmtp(target: SmtpTarget): Promise<SmtpSession> {
     async command(line: string) {
       return sendCommand(conn, line, timeoutMs)
     },
+    async writeRaw(data: string) {
+      await writeLine(conn.socket, data, timeoutMs)
+    },
     async quit() {
       try {
         await sendCommand(conn, 'QUIT', timeoutMs)

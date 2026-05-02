@@ -81,4 +81,35 @@ describe('scoreChecks', () => {
     // Numerator: 0.5*3 + 1*3 + 1*2 + 0*2 = 6.5 ; denom = 10 ; → 6.5
     expect(result.composite).toBe(6.5)
   })
+
+  it('all six checks pass → 10', () => {
+    const result = scoreChecks([
+      r('tls', 'pass'),
+      r('auth', 'pass'),
+      r('reputation', 'pass'),
+      r('reverseDns', 'pass'),
+      r('bounceLoop', 'pass'),
+      r('rateLimit', 'pass'),
+    ])
+    expect(result.composite).toBe(10)
+  })
+
+  it('bounceLoop and rateLimit fail proportional to their weight', () => {
+    // tls(3)+auth(3)+rep(2)+rdns(2)+bounce(2)+rate(2) = 14 total weight.
+    // Pass everything except bounceLoop fail → numerator = 12, → 12/14 ≈ 8.6
+    const result = scoreChecks([
+      r('tls', 'pass'),
+      r('auth', 'pass'),
+      r('reputation', 'pass'),
+      r('reverseDns', 'pass'),
+      r('bounceLoop', 'fail'),
+      r('rateLimit', 'pass'),
+    ])
+    expect(result.composite).toBe(8.6)
+  })
+
+  it('default weight for new checks is 2 each', () => {
+    expect(DEFAULT_WEIGHTS.bounceLoop).toBe(2)
+    expect(DEFAULT_WEIGHTS.rateLimit).toBe(2)
+  })
 })

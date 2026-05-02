@@ -1,6 +1,6 @@
 {
   "name": "smtp-warmer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Diagnose 'why aren't my emails landing' for self-hosted SMTP in 30 seconds. Zero deps, npx-friendly.",
   "keywords": [
     "smtp",

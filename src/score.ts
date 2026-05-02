@@ -5,6 +5,8 @@ export const DEFAULT_WEIGHTS: Record<CheckId, number> = {
   auth: 3,
   reputation: 2,
   reverseDns: 2,
+  bounceLoop: 2,
+  rateLimit: 2,
 }
 
 const STATUS_FRACTION: Record<CheckStatus, number | null> = {

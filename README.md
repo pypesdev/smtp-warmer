@@ -27,7 +27,9 @@ You're running your own SMTP relay (Postfix, Haraka, Postmark-via-VPN, whatever)
 
 `smtp-warmer test` runs the four most common transport-layer deliverability checks against your relay and gives you a 0–10 score plus actionable remediation hints — without sending real mail.
 
-## What it checks (v0.1)
+## What it checks
+
+### Offline (default — no mail sent)
 
 | Check                            | What it does                                                                                                       |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -36,14 +38,16 @@ You're running your own SMTP relay (Postfix, Haraka, Postmark-via-VPN, whatever)
 | **Sending IP reputation**        | Reverses your sending IP and queries 4 free DNSBLs (Spamhaus ZEN, Barracuda, SpamCop, UCEPROTECT). No API key.     |
 | **Reverse DNS / PTR alignment**  | Verifies the sending IP has a PTR record _and_ that the PTR forward-resolves back to the same IP (FCrDNS).        |
 
+### Live (`--live` — real mail is sent to your own inbox)
+
+| Check                            | What it does                                                                                                                                            |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bounce-loop / Return-Path**    | Sends one envelope, reconnects via IMAP, polls for the message, and verifies `Return-Path` matches `MAIL FROM`. Catches SRS rewrites and bounce loops. |
+| **Rate-limit / throttling**      | Pipelines N small envelopes (default 5, cap 20) and watches for `421/450/452` throttle codes and >2× monotonic RTT growth.                              |
+
+Both live checks refuse to run unless `--bounce-recipient` is your own inbox — its domain must match `--ehlo` (or `--user`), or be in a small allow-list (Gmail, Outlook, iCloud, Fastmail, Proton).
+
 Every check is independent. Each has a per-check timeout (default 10s), and any check can be skipped with `--skip` or isolated with `--only`.
-
-### Coming in v0.2
-
-- Bounce-loop detection (send + receive against your own address; verify Return-Path).
-- Rate-limit / throttling test (send N small messages and observe response codes).
-
-Tracked at [pypesdev/smtp-warmer#1](https://github.com/pypesdev/smtp-warmer/issues/1) (will be filed once the repo lands).
 
 ## Install
 
@@ -73,20 +77,48 @@ console.log(`Composite score: ${report.composite}/10`)
 ```
 smtp-warmer test --host <h> --port <p> [options]
 
-  --user <email>      SMTP login (also used as RCPT sandbox recipient)
-  --pass <secret>     SMTP password (or read from $SMTP_PASS)
-  --from <email>      Override MAIL FROM (default: --user)
-  --rcpt <email>      Override RCPT TO sandbox (default: --user)
-  --ehlo <hostname>   Override EHLO/HELO hostname (default: os.hostname())
-  --skip <ids>        Comma-separated check ids to skip (tls|auth|reputation|reverseDns)
-  --only <ids>        Run only the listed comma-separated checks
-  --timeout <ms>      Per-check timeout in milliseconds (default: 10000)
-  --insecure-tls      Disable server-cert verification (dev only)
-  --json              Print machine-readable JSON
-  --no-color          Disable ANSI colors
-  -h, --help          Show this help
-  -v, --version       Show version
+  --user <email>             SMTP login (also used as RCPT sandbox recipient)
+  --pass <secret>            SMTP password (or read from $SMTP_PASS)
+  --from <email>             Override MAIL FROM (default: --user)
+  --rcpt <email>             Override RCPT TO sandbox (default: --user)
+  --ehlo <hostname>          Override EHLO/HELO hostname (default: os.hostname())
+  --skip <ids>               Comma-separated check ids to skip (tls|auth|reputation|reverseDns|bounceLoop|rateLimit)
+  --only <ids>               Run only the listed comma-separated checks
+  --timeout <ms>             Per-check timeout in milliseconds (default: 10000)
+  --insecure-tls             Disable server-cert verification (dev only)
+  --json                     Print machine-readable JSON
+  --no-color                 Disable ANSI colors
+
+  Live (real mail is sent — opt-in):
+  --live                     Enable bounceLoop + rateLimit checks (sends mail)
+  --bounce-recipient <email> Test recipient — must be your own inbox
+  --rate-count <N>           Envelope count for rateLimit (default: 5, cap: 20)
+  --imap-host <hostname>     IMAP server (default: smtp.* → imap.*)
+  --imap-port <number>       IMAP port (default: 993, implicit TLS)
+  --imap-user <user>         IMAP login (default: --user)
+  --imap-pass <secret>       IMAP password (or read from $IMAP_PASS, then --pass)
+  --imap-mailbox <name>      Mailbox to poll (default: INBOX)
+  --bounce-poll-ms <ms>      How long to poll IMAP for the probe (default: 30000)
+
+  -h, --help                 Show this help
+  -v, --version              Show version
 ```
+
+### Live mode example
+
+```bash
+# Self-hosted Postfix → your own inbox on the same domain
+smtp-warmer test --host smtp.example.com --port 587 \
+  --user me@example.com --ehlo mail.example.com \
+  --live --bounce-recipient me@example.com
+
+# Gmail SMTP relay → Gmail inbox (with an app password)
+smtp-warmer test --host smtp.gmail.com --port 587 \
+  --user you@gmail.com --pass "$GMAIL_APP_PASS" \
+  --live --bounce-recipient you@gmail.com --rate-count 3
+```
+
+The bounce-recipient validator refuses anything that doesn't look like the operator's own inbox — there's no mode that lets you point smtp-warmer at a third party.
 
 ### Exit codes
 
@@ -121,7 +153,8 @@ CI-friendly:
 - The auth check **never sends mail**. It performs `MAIL FROM` + `RCPT TO` + `RSET` — the SMTP equivalent of "knock and walk away". The session is rolled back before any `DATA` command is issued.
 - The default RCPT sandbox is `--user` (your own address). If you pass `--rcpt`, you are responsible for ensuring it's a deliberate test recipient (your own inbox).
 - DNSBL lookups are pure DNS queries — they generate four DNS A-record lookups per sending IP and zero outbound mail.
-- Live SMTP integration tests (`LIVE_SMTP_TESTS=1 npm test`) are gated behind an env flag so the unit suite stays fast and offline-safe.
+- The live checks (`bounceLoop`, `rateLimit`) **do send real mail**, but only when you pass `--live` _and_ `--bounce-recipient`. The recipient is validated against `--ehlo` and a small allow-list of major mailbox providers; off-domain recipients are refused. The rateLimit check is hard-capped at 20 envelopes per run.
+- Live integration tests (`LIVE_SMTP_TESTS=1 npm test`) are gated behind env vars so the unit suite stays fast and offline-safe.
 
 ## Development
 
@@ -133,8 +166,17 @@ npm run build        # tsc → dist/
 ```
 
 Tests are split into:
-- **Unit** (`test/`): pure-function scoring, mocked SMTP/DNS — runs in <1 second offline.
-- **Live** (planned for v0.2, `test/live/`, gated by `LIVE_SMTP_TESTS=1`): hits a real Gmail or Postfix relay you supply via `LIVE_SMTP_HOST` / `LIVE_SMTP_USER` / `LIVE_SMTP_PASS`.
+- **Unit** (`test/`): pure-function scoring, mocked SMTP/IMAP/DNS — runs in <1 second offline. 78 specs.
+- **Live** (`test/live/`, gated by `LIVE_SMTP_TESTS=1`): hits a real SMTP relay + IMAP mailbox. See [`test/live/README.md`](test/live/README.md) for env-var requirements and provider notes (Gmail-only for v0.2).
+
+```bash
+LIVE_SMTP_TESTS=1 \
+  LIVE_SMTP_HOST=smtp.gmail.com \
+  LIVE_SMTP_USER=you@gmail.com \
+  LIVE_SMTP_PASS="$GMAIL_APP_PASS" \
+  LIVE_SMTP_RCPT=you@gmail.com \
+  npm test
+```
 
 ## License
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { BadArgs, buildTarget, exitCodeFor, parseArgs, resolveChecks, runCli } from '../src/cli.js'
+import { BadArgs, buildLiveOptions, buildTarget, exitCodeFor, parseArgs, resolveChecks, runCli } from '../src/cli.js'
+import { RATE_LIMIT_HARD_CAP } from '../src/checks/rateLimit.js'
 import type { ScoreReport } from '../src/types.js'
 
 describe('parseArgs', () => {
@@ -43,8 +44,19 @@ describe('parseArgs', () => {
 })
 
 describe('resolveChecks', () => {
-  it('returns the full set when nothing is filtered', () => {
+  it('returns offline checks by default', () => {
     expect(resolveChecks(parseArgs(['test']))).toEqual(['tls', 'auth', 'reputation', 'reverseDns'])
+  })
+
+  it('returns ALL_CHECKS when --live is passed', () => {
+    expect(resolveChecks(parseArgs(['test', '--live']))).toEqual([
+      'tls',
+      'auth',
+      'reputation',
+      'reverseDns',
+      'bounceLoop',
+      'rateLimit',
+    ])
   })
 
   it('--only takes precedence over --skip', () => {
@@ -54,6 +66,87 @@ describe('resolveChecks', () => {
 
   it('honours --skip', () => {
     expect(resolveChecks(parseArgs(['test', '--skip', 'auth,reputation']))).toEqual(['tls', 'reverseDns'])
+  })
+
+  it('--only accepts the new live check ids', () => {
+    expect(resolveChecks(parseArgs(['test', '--only', 'bounceLoop,rateLimit']))).toEqual(['bounceLoop', 'rateLimit'])
+  })
+})
+
+describe('parseArgs (live flags)', () => {
+  it('parses --live, --bounce-recipient, --rate-count', () => {
+    const args = parseArgs([
+      'test', '--live',
+      '--bounce-recipient', 'me@example.com',
+      '--rate-count', '7',
+      '--imap-host', 'imap.example.com',
+      '--imap-port', '993',
+      '--imap-user', 'me@example.com',
+      '--imap-pass', 'app-pass',
+      '--imap-mailbox', 'INBOX',
+      '--bounce-poll-ms', '15000',
+    ])
+    expect(args.live).toBe(true)
+    expect(args.bounceRecipient).toBe('me@example.com')
+    expect(args.rateCount).toBe(7)
+    expect(args.imapHost).toBe('imap.example.com')
+    expect(args.imapPort).toBe(993)
+    expect(args.imapUser).toBe('me@example.com')
+    expect(args.imapPass).toBe('app-pass')
+    expect(args.imapMailbox).toBe('INBOX')
+    expect(args.bouncePollMs).toBe(15000)
+  })
+
+  it('rejects --rate-count above the hard cap', () => {
+    expect(() => parseArgs(['test', '--rate-count', String(RATE_LIMIT_HARD_CAP + 1)])).toThrow(BadArgs)
+  })
+
+  it('rejects --rate-count zero or negative', () => {
+    expect(() => parseArgs(['test', '--rate-count', '0'])).toThrow(BadArgs)
+    expect(() => parseArgs(['test', '--rate-count', '-2'])).toThrow(BadArgs)
+  })
+})
+
+describe('buildLiveOptions', () => {
+  const baseTarget = {
+    host: 'smtp.example.com',
+    port: 587,
+    user: 'me@example.com',
+    pass: 'app-pass',
+    insecureTls: false,
+  }
+
+  it('throws when --live without --bounce-recipient', () => {
+    const args = parseArgs(['test', '--host', 'smtp.example.com', '--port', '587', '--live'])
+    expect(() => buildLiveOptions(args, baseTarget, {} as NodeJS.ProcessEnv)).toThrow(BadArgs)
+  })
+
+  it('returns undefined when --live is not set and no recipient', () => {
+    const args = parseArgs(['test', '--host', 'smtp.example.com', '--port', '587'])
+    expect(buildLiveOptions(args, baseTarget, {} as NodeJS.ProcessEnv)).toBeUndefined()
+  })
+
+  it('derives imap host from smtp host by default', () => {
+    const args = parseArgs([
+      'test', '--host', 'smtp.example.com', '--port', '587',
+      '--user', 'me@example.com', '--pass', 'p',
+      '--live', '--bounce-recipient', 'me@example.com',
+    ])
+    const opts = buildLiveOptions(args, baseTarget, {} as NodeJS.ProcessEnv)
+    expect(opts?.imap?.host).toBe('imap.example.com')
+    expect(opts?.imap?.port).toBe(993)
+    expect(opts?.imap?.user).toBe('me@example.com')
+    expect(opts?.imap?.pass).toBe('app-pass')
+  })
+
+  it('reads IMAP_PASS env var when --imap-pass not on cli and SMTP pass differs', () => {
+    const args = parseArgs([
+      'test', '--host', 'smtp.example.com', '--port', '587',
+      '--user', 'me@example.com',
+      '--live', '--bounce-recipient', 'me@example.com',
+    ])
+    const opts = buildLiveOptions(args, { ...baseTarget, pass: undefined }, { IMAP_PASS: 'imap-secret' } as NodeJS.ProcessEnv)
+    expect(opts?.imap?.pass).toBe('imap-secret')
   })
 })
 
