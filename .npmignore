@@ -1,0 +1,8 @@
+src
+test
+node_modules
+.github
+.gitignore
+tsconfig.json
+vitest.config.ts
+*.tgz

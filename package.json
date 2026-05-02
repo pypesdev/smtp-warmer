@@ -1,0 +1,57 @@
+{
+  "name": "smtp-warmer",
+  "version": "0.1.0",
+  "description": "Diagnose 'why aren't my emails landing' for self-hosted SMTP in 30 seconds. Zero deps, npx-friendly.",
+  "keywords": [
+    "smtp",
+    "deliverability",
+    "tls",
+    "dnsbl",
+    "spamhaus",
+    "email",
+    "reputation",
+    "cli"
+  ],
+  "license": "MIT",
+  "author": "pypesdev",
+  "homepage": "https://github.com/pypesdev/smtp-warmer#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pypesdev/smtp-warmer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pypesdev/smtp-warmer/issues"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "smtp-warmer": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/cli.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.4.0",
+    "vitest": "^1.6.0"
+  }
+}
